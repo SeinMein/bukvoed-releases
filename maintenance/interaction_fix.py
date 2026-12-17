@@ -453,7 +453,9 @@ class App:
                                     loss_wrong=''
                                 wrong='цщ'
                                 with reader.loss_input_lock:
-                                    sent=send_word(letter+wrong,hwnd,delay,self.stopped,mode,
+                                    reader.active_prompt=letter
+                                    reader.prompt_input_started=True
+                                    sent=send_word((letter+wrong)[len(letter)-1:],hwnd,delay,self.stopped,mode,
                                                    submit=False,fast=True,turbo=loss_turbo)
                                     if sent:
                                         confirmed=await confirm_input(reader,capture,hwnd,self.stopped,letter+wrong)
@@ -475,7 +477,7 @@ class App:
                                 loss_progress=now
                             if losing_letter:
                                 loss_enters+=repeat_loss_enter(reader,capture,window,self.stopped,turbo=loss_turbo)
-                                if (not letter and len(row)==1+len(loss_wrong) and row_quality(row)['complete']
+                                if (not letter and len(row)==len(losing_letter)+len(loss_wrong) and row_quality(row)['complete']
                                         and now-loss_progress>=.35 and can_type(hwnd,self.stopped)
                                         and game_window()==window):
                                     # Backspace only on the original two-card field,
@@ -484,7 +486,7 @@ class App:
                                     fresh=Image.frombytes('RGB',shot.size,shot.rgb)
                                     await reader.read(fresh)
                                     fresh_row=reader.last['card_row']
-                                    if (reader.last['turn_icon']['present'] and len(fresh_row)==1+len(loss_wrong)
+                                    if (reader.last['turn_icon']['present'] and len(fresh_row)==len(losing_letter)+len(loss_wrong)
                                             and row_quality(fresh_row)['complete']):
                                         with reader.loss_input_lock:
                                             clear_suffix(len(loss_wrong),hwnd,delay,self.stopped,fast=True,turbo=loss_turbo)
@@ -570,7 +572,13 @@ class App:
                                     ranked_endings=ending_priority(bank,ALPHABET)
                                     ending_revision=learning.revision
                                 endings=ranked_endings
-                        word = ledger.reserve_next(letter,bank,shortest_first=urgent or retrying or self.word_order==WORD_ORDERS[1],
+                        prompt_bank=bank
+                        if len(letter)>1:
+                            first=letter[0]
+                            initials=(first, 'ё' if first=='е' else 'е') if first in ('е','ё') else (first,)
+                            prompt_bank={letter:[candidate for initial in initials for candidate in bank.get(initial,())
+                                                 if word_key(candidate).startswith(word_key(letter))]}
+                        word = ledger.reserve_next(letter,prompt_bank,shortest_first=urgent or retrying or self.word_order==WORD_ORDERS[1],
                                                    preferred_endings=endings,longest_first=self.word_order==WORD_ORDERS[2])
                         retry_letter=None
                         gate.mark(letter)
@@ -579,10 +587,15 @@ class App:
                         else:
                             # Reserve before typing: partial/failed attempts are never repeated.
                             baseline=dict(reader.last)
-                            self.notify(f'Ввожу: {word}; со второй буквы, с проверкой поля.')
+                            self.notify(f'Ввожу: {word}; дописываю после «{letter.upper()}», с проверкой поля.')
                             remaining=None if seconds is None else seconds-(time.monotonic()-captured_at)
-                            plan=None if turbo else paced_input(word,remaining,retrying or urgent)
-                            sent=send_word(word,hwnd,delay,self.stopped,mode,submit=False,fast=True,plan=plan,turbo=turbo)
+                            # The low-level sender skips one existing letter. Shift
+                            # its view of the word so it skips the complete prompt.
+                            suffix_word=word[len(letter)-1:]
+                            plan=None if turbo else paced_input(suffix_word,remaining,retrying or urgent)
+                            reader.active_prompt=letter
+                            reader.prompt_input_started=True
+                            sent=send_word(suffix_word,hwnd,delay,self.stopped,mode,submit=False,fast=True,plan=plan,turbo=turbo)
                             if sent:
                                 sent=await confirm_input(reader,capture,hwnd,self.stopped,word)
                             target=3 if loss_deadline is not None else 6 if self.pace_mode==PACE_MODES[1] else None

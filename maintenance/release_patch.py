@@ -18,7 +18,7 @@ COOKIE = '!8sIIII64s'
 ENTRY = '!IIIIBc'
 MAGIC = b'MEI\014\013\012\013\016'
 BASE_VERSION = '2026.11.08.14'
-VERSION = '2026.11.12.5'
+VERSION = '2026.12.17.1'
 BASE_SHA256 = 'b953dc26d91f12865521c014ef911f1e6bcc660fab19a8fe794cd99ce8d09929'
 MOVEMENT_COMMIT = '0cdeacde42f240054bed0fa1fc28badf4a69ace9'
 MOVEMENT_SHA256 = '64f26320b85ea5ef6381a8b114b345815c4478ca4d3057cb64c4988b3be8e047'
@@ -73,9 +73,21 @@ def patch_code(code):
                     for c in interaction_code.co_consts if isinstance(c, types.CodeType) and c.co_name!='App'}
     app_code = next(c for c in interaction_code.co_consts if isinstance(c, types.CodeType) and c.co_name=='App')
     interactions['App.run'] = next(c for c in app_code.co_consts if isinstance(c, types.CodeType) and c.co_name=='run')
+    prefix_source = Path(__file__).with_name('prefix_fix.py')
+    prefix_code = compile(prefix_source.read_text(encoding='utf-8'), 'maintenance/prefix_fix.py', 'exec')
+    prefixes = {('Reader.'+c.co_name if c.co_name=='_read' else c.co_name):c
+                for c in prefix_code.co_consts if isinstance(c, types.CodeType)}
+    reader_class = next(c for c in code.co_consts if isinstance(c, types.CodeType) and c.co_name=='Reader')
+    original_reader = next(c for c in reader_class.co_consts if isinstance(c, types.CodeType) and c.co_name=='_read')
+    prefixes['Reader._read'] = prefixes['Reader._read'].replace(co_consts=tuple(
+        original_reader if isinstance(c, types.CodeType) and c.co_name=='original' else c
+        for c in prefixes['Reader._read'].co_consts))
     changes = []
 
     def walk(item):
+        if item.co_qualname in prefixes:
+            changes.append(item.co_qualname)
+            return prefixes[item.co_qualname].replace(co_qualname=item.co_qualname)
         if item.co_qualname == 'press':
             changes.append('movement virtual keys')
             return sender
@@ -89,13 +101,13 @@ def patch_code(code):
             changes.append(item.co_qualname)
             return interactions[item.co_qualname].replace(co_qualname=item.co_qualname)
         constants = tuple(walk(c) if isinstance(c, types.CodeType)
-                          else c.replace('v12', 'v22') if isinstance(c, str) else c
+                          else c.replace('v12', 'v23') if isinstance(c, str) else c
                           for c in item.co_consts)
         return item.replace(co_consts=constants)
 
     result = walk(code)
     assert sorted(changes) == sorted([
-        *chair_functions, *interactions, 'lobby detector', 'movement virtual keys']), changes
+        *chair_functions, *interactions, *prefixes, 'lobby detector', 'movement virtual keys']), changes
     return result
 
 
