@@ -1,6 +1,40 @@
 """Read immutable one/two-letter prompts and preserve them during retries."""
 
 
+def template_glyph(self, part):
+    def original(self, part):
+        raise RuntimeError('The release builder must install the original matcher')
+
+    value = original(self, part)
+    evidence = self.last.get('template', {})
+    # The current outlined Ж scores about .132 with a .106 lead over Ш.
+    # Allow a modest distortion only with a much stronger separation.
+    if not value and evidence.get('score', 1) <= .15 and evidence.get('margin', 0) >= .08:
+        return evidence['letter']
+    return value
+
+
+async def read_glyph(self, part):
+    async def original(self, part):
+        raise RuntimeError('The release builder must install the original glyph reader')
+
+    key = part.size, part.tobytes()
+    cache = getattr(self, 'glyph_cache', None)
+    if cache is None:
+        cache = self.glyph_cache = {}
+    if key in cache:
+        value, evidence = cache[key]
+        self.last['template'] = dict(evidence)
+        self.last.setdefault('letter_raw', []).append(dict(source='glyph_cache', glyphs=[value]))
+        return value
+    value = await original(self, part)
+    if value and len(value) == 1:
+        if len(cache) >= 128:
+            cache.clear()
+        cache[key] = value, dict(self.last.get('template', {}))
+    return value
+
+
 async def _read(self, image, nickname, check_rejection):
     async def original(self, image, nickname, check_rejection):
         raise RuntimeError('The release builder must install the original reader')
@@ -91,8 +125,13 @@ async def recover_field(reader, capture, hwnd, initial, stopped, delay, notify,
                 # Check the immutable prefix before deleting anything. A changed
                 # prompt means a new turn; no Backspace must cross that boundary.
                 cards = image.resize((1280, 720), Image.Resampling.LANCZOS)
-                observed = [reader.template_glyph(extract_card(cards, box))
-                            for box in row[:len(initial)]]
+                observed = []
+                for box in row[:len(initial)]:
+                    part = extract_card(cards, box)
+                    char = reader.template_glyph(part)
+                    if not char:
+                        char = await reader.read_glyph(part)
+                    observed.append(char)
                 if all(observed) and word_key(''.join(observed)) != word_key(initial):
                     return False
                 if not all(observed):

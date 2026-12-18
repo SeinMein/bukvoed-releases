@@ -547,9 +547,8 @@ class App:
                             if last_order!=ordering:
                                 last_order=ordering
                                 order_bank(bank,ordering[0])
-                        # Table OCR runs independently and must never hold a turn
-                        # hostage. Give it one short opportunity, then type.
-                        await asyncio.to_thread(tracker.wait_idle,.15)
+                        # The table tracker updates the locked ledger independently.
+                        # Do not delay a confirmed turn while it finishes OCR.
                         shot = capture.grab(region)
                         captured_at=time.monotonic()
                         fresh = Image.frombytes('RGB', shot.size, shot.rgb)
@@ -592,7 +591,8 @@ class App:
                             # The low-level sender skips one existing letter. Shift
                             # its view of the word so it skips the complete prompt.
                             suffix_word=word[len(letter)-1:]
-                            plan=None if turbo else paced_input(suffix_word,remaining,retrying or urgent)
+                            plan=(paced_input(suffix_word,remaining,retrying or urgent)
+                                  if self.pace_mode==PACE_MODES[1] else None)
                             reader.active_prompt=letter
                             reader.prompt_input_started=True
                             sent=send_word(suffix_word,hwnd,delay,self.stopped,mode,submit=False,fast=True,plan=plan,turbo=turbo)

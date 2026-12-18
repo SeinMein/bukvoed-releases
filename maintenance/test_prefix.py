@@ -75,7 +75,7 @@ async def run(bot, frame_directory):
         with tempfile.TemporaryDirectory() as directory:
             ledger = bot.WordLedger(Path(directory)/'ledger.json')
             app = NS(stopped=stop, diagnostics=NS(event=lambda s: None, frame=lambda *a: False),
-                     pace_mode=bot.PACE_MODES[2], play_mode=bot.PLAY_MODES[0],
+                     pace_mode=bot.PACE_MODES[0], play_mode=bot.PLAY_MODES[0],
                      restart_mode=bot.RESTART_MODES[2], extra_mode=bot.EXTRA_MODES[0],
                      word_order=bot.WORD_ORDERS[1], notify=lambda s: None)
             context = dict(bank={'р': candidates}, delay=0, learning=NS(lock=threading.RLock(), revision=0),
@@ -86,6 +86,9 @@ async def run(bot, frame_directory):
                        mss=NS(mss=Capture), game_window=lambda: (123, {}), can_type=lambda *a: True,
                        move_cursor_off_cards=lambda *a: None, send_word=send_word,
                        confirm_input=confirm_input, press=lambda *a: stop.set())
+            def no_artificial_pause(*args):
+                raise AssertionError('Accelerated mode must not plan pauses or intentional typos')
+            env['paced_input'] = no_artificial_pause
             loop = next(c for c in bot.App.run.__code__.co_consts if getattr(c, 'co_name', '')=='loop')
             fn = FunctionType(loop, env, closure=tuple(cell(context[n]) for n in loop.co_freevars))
             await asyncio.wait_for(fn(), 2.)
